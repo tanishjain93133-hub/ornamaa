@@ -1,0 +1,5 @@
+{
+  "name": "Ornamaa – Smart Safety Ring for Women",
+  "description": "An ultra-luxury smart safety ring providing empowerment and confidence through instant SOS and GPS tracking.",
+  "requestFramePermissions": ["geolocation"]
+}
