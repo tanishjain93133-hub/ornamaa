@@ -1,16 +1,32 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Poppins:wght@300;400;600;700&family=Noto+Sans+Devanagari:wght@400;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Poppins", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "Playfair Display", serif;
-  --font-hindi: "Noto Sans Devanagari", sans-serif;
-
-  --color-luxury-blue: #0f0c29;
-  --color-luxury-purple: #302b63;
-  --color-luxury-dark: #24243e;
+  --font-sans: "Outfit", "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  
+  --color-luxury-blue: #050505;
+  --color-luxury-dark: #0a0a0a;
   --color-gold: #d4af37;
-  --color-gold-light: #f9e29c;
+  --color-gold-light: #f4e4bc;
+  --color-neon-blue: #00f2ff;
+  --color-neon-purple: #bc13fe;
+
+  --animate-gradient-flow: gradient-flow 6s ease infinite;
+  --animate-shake: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+  
+  @keyframes gradient-flow {
+    0% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+  }
+
+  @keyframes shake {
+    10%, 90% { transform: translate3d(-1px, 0, 0); }
+    20%, 80% { transform: translate3d(2px, 0, 0); }
+    30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+    40%, 60% { transform: translate3d(4px, 0, 0); }
+  }
 }
 
 @layer base {
@@ -19,81 +35,59 @@
   }
   body {
     @apply bg-luxury-blue text-white overflow-x-hidden;
-    background: linear-gradient(to bottom, #0f0c29, #302b63, #24243e);
+    font-feature-settings: "ss01", "ss02", "cv01", "cv02";
   }
 }
 
-@layer utilities {
-  .text-gradient {
-    @apply bg-clip-text text-transparent bg-gradient-to-r from-gold via-pink-400 to-blue-400;
-  }
+@layer components {
   .bg-glass {
-    @apply bg-white/10 backdrop-blur-lg border border-white/20;
+    @apply bg-white/5 backdrop-blur-xl border border-white/10;
   }
-  .animate-shimmer {
-    background: linear-gradient(
-      90deg,
-      rgba(255, 255, 255, 0) 0%,
-      rgba(255, 255, 255, 0.2) 50%,
-      rgba(255, 255, 255, 0) 100%
-    );
-    background-size: 200% 100%;
-    animation: shimmer 3s infinite;
+  
+  .text-gradient {
+    @apply bg-clip-text text-transparent bg-gradient-to-r from-neon-blue via-neon-purple to-neon-blue bg-[length:200%_auto] animate-gradient-flow;
+  }
+
+  .btn-magnetic {
+    @apply relative overflow-hidden transition-all duration-300;
   }
 }
 
-@keyframes shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
+/* SOS Demo Animations */
+@keyframes sos-flash {
+  0%, 100% { background-color: transparent; }
+  50% { background-color: rgba(220, 38, 38, 0.4); }
 }
 
-@keyframes float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-20px); }
+.sos-active-flash {
+  animation: sos-flash 0.5s ease-in-out 3;
 }
 
-.animate-float {
-  animation: float 6s ease-in-out infinite;
+@keyframes ripple-pulse {
+  0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0.8; border-width: 20px; }
+  100% { transform: translate(-50%, -50%) scale(2.5); opacity: 0; border-width: 2px; }
 }
 
-.perspective-1000 {
-  perspective: 1000px;
+.animate-ripple-pulse {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  border: 2px solid #ef4444;
+  border-radius: 50%;
+  animation: ripple-pulse 3s cubic-bezier(0, 0.2, 0.8, 1) infinite;
 }
 
-.rotate-y-12 {
-  transform: rotateY(12deg);
+@keyframes button-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.4); }
+  70% { box-shadow: 0 0 0 20px rgba(220, 38, 38, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
 }
 
-/* Light Mode Overrides */
-:root.light-mode {
-  --color-luxury-blue: #f5f5f7;
-  --color-luxury-purple: #e0e0e0;
-  --color-luxury-dark: #ffffff;
+.animate-button-pulse {
+  animation: button-pulse 2s infinite;
 }
 
-.light-mode body {
-  @apply text-luxury-blue;
-  background: linear-gradient(to bottom, #f5f5f7, #ffffff, #f0f0f0);
-}
-
-.light-mode .bg-glass {
-  @apply bg-black/5 border-black/10;
-}
-
-.light-mode .text-gray-300, 
-.light-mode .text-gray-400,
-.light-mode .text-gray-500 {
-  @apply text-slate-600;
-}
-
-.light-mode .bg-luxury-dark\/60,
-.light-mode .bg-luxury-dark\/40,
-.light-mode .bg-luxury-dark\/20,
-.light-mode .bg-luxury-dark\/50 {
-  @apply bg-slate-100;
-}
-
-/* Target Cursor Styles */
+/* Custom Cursor */
 .target-cursor-wrapper {
   position: fixed;
   top: 0;
@@ -152,34 +146,18 @@
   border-top: none;
 }
 
-/* SOS Demo Animations */
-@keyframes sos-flash {
-  0%, 100% { background-color: transparent; }
-  50% { background-color: rgba(220, 38, 38, 0.4); }
+/* GSAP Scroll Trigger Classes */
+.gsap-reveal {
+  opacity: 0;
+  visibility: hidden;
 }
 
-.sos-active-flash {
-  animation: sos-flash 0.5s ease-in-out 3;
-}
-
-@keyframes radar-pulse {
-  0% { transform: scale(0.5); opacity: 1; }
-  100% { transform: scale(2.5); opacity: 0; }
-}
-
-.radar-pulse {
+/* 3D Canvas Container */
+.canvas-container {
+  width: 100%;
+  height: 100%;
   position: absolute;
-  border: 2px solid #ef4444;
-  border-radius: 50%;
-  animation: radar-pulse 2s infinite;
-}
-
-@keyframes button-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.4); }
-  70% { box-shadow: 0 0 0 20px rgba(220, 38, 38, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
-}
-
-.animate-button-pulse {
-  animation: button-pulse 2s infinite;
+  top: 0;
+  left: 0;
+  z-index: 1;
 }

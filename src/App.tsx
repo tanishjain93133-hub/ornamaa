@@ -1,4 +1,4 @@
-import { motion, useScroll, useTransform } from "motion/react";
+import { motion, useScroll, useTransform, AnimatePresence } from "motion/react";
 import { 
   Shield, 
   MapPin, 
@@ -16,13 +16,119 @@ import {
   Facebook,
   User,
   ShoppingBag,
-  Loader2
+  Loader2,
+  Zap,
+  Activity,
+  Globe,
+  Lock,
+  AlertTriangle,
+  RefreshCw,
+  Settings,
+  Monitor
 } from "lucide-react";
-import { useState, useEffect, useRef, FormEvent } from "react";
+import { useState, useEffect, useRef, FormEvent, useMemo } from "react";
 import { Sun, Moon } from "lucide-react";
 import Antigravity from "./components/Antigravity";
+import { Ring3D } from "./components/Ring3D";
+import { LottieAnimation } from "./components/LottieAnimation";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+
+gsap.registerPlugin(ScrollTrigger);
 
 // --- Components ---
+
+const MagneticButton = ({ children, className, onClick, disabled }: { children: React.ReactNode, className?: string, onClick?: () => void, disabled?: boolean }) => {
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const [ripples, setRipples] = useState<{ x: number, y: number, id: number }[]>([]);
+
+  useEffect(() => {
+    const btn = btnRef.current;
+    if (!btn) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      const { clientX, clientY } = e;
+      const { left, top, width, height } = btn.getBoundingClientRect();
+      const x = clientX - (left + width / 2);
+      const y = clientY - (top + height / 2);
+      
+      gsap.to(btn, {
+        x: x * 0.3,
+        y: y * 0.3,
+        duration: 0.3,
+        ease: "power2.out"
+      });
+    };
+
+    const handleMouseLeave = () => {
+      gsap.to(btn, {
+        x: 0,
+        y: 0,
+        duration: 0.3,
+        ease: "elastic.out(1, 0.3)"
+      });
+    };
+
+    btn.addEventListener("mousemove", handleMouseMove);
+    btn.addEventListener("mouseleave", handleMouseLeave);
+
+    return () => {
+      btn.removeEventListener("mousemove", handleMouseMove);
+      btn.removeEventListener("mouseleave", handleMouseLeave);
+    };
+  }, []);
+
+  const createRipple = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const btn = btnRef.current;
+    if (!btn) return;
+
+    const rect = btn.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const id = Date.now();
+
+    setRipples((prev) => [...prev, { x, y, id }]);
+    setTimeout(() => {
+      setRipples((prev) => prev.filter((r) => r.id !== id));
+    }, 600);
+
+    if (onClick) onClick();
+  };
+
+  return (
+    <button 
+      ref={btnRef} 
+      onClick={createRipple} 
+      disabled={disabled}
+      className={`btn-magnetic relative group overflow-hidden transition-all duration-300 hover:scale-[1.05] active:scale-[0.98] ${className}`}
+    >
+      <span className="relative z-10">{children}</span>
+      <AnimatePresence>
+        {ripples.map((ripple) => (
+          <motion.span
+            key={ripple.id}
+            initial={{ scale: 0, opacity: 0.5 }}
+            animate={{ scale: 4, opacity: 0 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.6, ease: "easeOut" }}
+            style={{
+              position: "absolute",
+              left: ripple.x,
+              top: ripple.y,
+              width: "20px",
+              height: "20px",
+              backgroundColor: "rgba(255, 255, 255, 0.3)",
+              borderRadius: "50%",
+              transform: "translate(-50%, -50%)",
+              pointerEvents: "none",
+              zIndex: 0,
+            }}
+          />
+        ))}
+      </AnimatePresence>
+    </button>
+  );
+};
 
 const EmergencySOSTrackingDemo = () => {
   const [phoneNumber, setPhoneNumber] = useState("");
@@ -32,10 +138,46 @@ const EmergencySOSTrackingDemo = () => {
   const [error, setError] = useState<string | null>(null);
   const [isFlashActive, setIsFlashActive] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [sosStep, setSosStep] = useState(0);
+  const [isShaking, setIsShaking] = useState(false);
+  const [isValid, setIsValid] = useState(false);
+  const [logs, setLogs] = useState<string[]>([]);
+  const [inputError, setInputError] = useState(false);
+  const [showLocationGuide, setShowLocationGuide] = useState(false);
+  const [permissionStatus, setPermissionStatus] = useState<PermissionState | "unknown">("unknown");
+
+  useEffect(() => {
+    setIsValid(phoneNumber.length >= 10 && /^\d+$/.test(phoneNumber));
+    if (phoneNumber.length > 0) setInputError(false);
+  }, [phoneNumber]);
+
+  useEffect(() => {
+    if ("permissions" in navigator) {
+      navigator.permissions.query({ name: "geolocation" as PermissionName }).then((result) => {
+        setPermissionStatus(result.state);
+        result.onchange = () => setPermissionStatus(result.state);
+      });
+    }
+  }, []);
+
+  const addLog = (msg: string) => {
+    setLogs(prev => [msg, ...prev].slice(0, 5));
+  };
+
+  const [watchId, setWatchId] = useState<number | null>(null);
 
   const handleActivateSOS = () => {
-    if (phoneNumber.length < 10 || !/^\d+$/.test(phoneNumber)) {
-      alert("Please enter a valid emergency contact number (at least 10 digits).");
+    if (!phoneNumber) {
+      setError("Emergency contact number is required.");
+      setInputError(true);
+      setTimeout(() => setInputError(false), 500);
+      return;
+    }
+    
+    if (!isValid) {
+      setError("Please enter a valid 10-digit emergency contact number.");
+      setInputError(true);
+      setTimeout(() => setInputError(false), 500);
       return;
     }
 
@@ -45,168 +187,550 @@ const EmergencySOSTrackingDemo = () => {
     setError(null);
     setSuccessMessage(null);
     setLocation(null);
+    setSosStep(1); // Step 1: Alert Triggered (Red Glow)
+    setIsShaking(true);
+    setLogs([]);
+    addLog("SOS Protocol Initiated...");
 
-    // Step 1: Flash effect
-    setTimeout(() => setIsFlashActive(false), 1500);
+    // Screen shake effect
+    setTimeout(() => setIsShaking(false), 500);
 
-    // Step 2: Geolocation
+    // Step 2: Fetch user location
     if ("geolocation" in navigator) {
-      navigator.geolocation.getCurrentPosition(
+      addLog("Requesting GPS authorization...");
+      
+      const id = navigator.geolocation.watchPosition(
         (position) => {
           const { latitude, longitude } = position.coords;
-          setLocation({ lat: latitude, lng: longitude });
-          setIsLoading(false);
-          setSuccessMessage(`Emergency alert sent successfully to ${phoneNumber}.`);
+          addLog("GPS Authorization Granted.");
+          
+          // Step 3: GPS Connecting (Visual delay for "Satellite Lock")
+          if (sosStep < 2) {
+            setSosStep(2);
+            addLog("Initializing satellite lock...");
+          }
+          
+          // Step 4: Display live map (as soon as we have first location)
+          if (!location) {
+            setLocation({ lat: latitude, lng: longitude });
+            addLog(`Location locked: ${latitude.toFixed(6)}, ${longitude.toFixed(6)}`);
+            addLog("Establishing secure uplink...");
+            
+            // Step 5: After delay -> mark SENT as success
+            setTimeout(() => {
+              setSosStep(3);
+              setIsLoading(false);
+              setSuccessMessage(`Emergency alert sent successfully to ${phoneNumber}.`);
+              addLog("SOS successfully transmitted to emergency services.");
+            }, 3000);
+          } else {
+            // Update location if it changes
+            setLocation({ lat: latitude, lng: longitude });
+          }
         },
         (err) => {
           console.error(err);
-          setError("Failed to fetch location. Please enable location permissions.");
+          let errorMsg = "Failed to fetch location.";
+          if (err.code === err.PERMISSION_DENIED) {
+            errorMsg = "Location access is required. Please enable it.";
+            setShowLocationGuide(true);
+          } else if (err.code === err.POSITION_UNAVAILABLE || err.code === err.TIMEOUT) {
+            errorMsg = "Location unavailable. Please check your signal and retry.";
+          }
+          
+          setError(errorMsg);
           setIsLoading(false);
+          setIsFlashActive(false);
+          setSosStep(0);
+          addLog(`ERROR: ${errorMsg.toUpperCase()}`);
+          navigator.geolocation.clearWatch(id);
+          setWatchId(null);
         },
-        { enableHighAccuracy: true, timeout: 10000 }
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
       );
+      setWatchId(id);
     } else {
       setError("Geolocation is not supported by your browser.");
       setIsLoading(false);
+      setIsFlashActive(false);
+      setSosStep(0);
+      addLog("ERROR: Geolocation Unsupported.");
     }
   };
 
   const resetDemo = () => {
+    if (watchId) navigator.geolocation.clearWatch(watchId);
+    setWatchId(null);
     setPhoneNumber("");
     setIsLoading(false);
     setLocation(null);
     setError(null);
     setSuccessMessage(null);
     setIsFlashActive(false);
+    setSosStep(0);
   };
 
   return (
-    <section id="demo" className={`py-24 relative transition-colors duration-500 ${isFlashActive ? "sos-active-flash" : "bg-luxury-blue/20"}`}>
-      <div className="max-w-4xl mx-auto px-6">
-        <div className="text-center mb-12">
+    <section id="demo" className={`py-24 relative transition-colors duration-500 overflow-hidden ${isFlashActive ? "sos-active-flash" : "bg-luxury-blue"} ${isShaking ? "animate-shake" : ""}`}>
+      {/* Background Ripple Waves */}
+      {isFlashActive && (
+        <div className="absolute inset-0 z-0 pointer-events-none">
+          <div className="animate-ripple-pulse w-[1000px] h-[1000px]" />
+          <div className="animate-ripple-pulse w-[1500px] h-[1500px] [animation-delay:1s]" />
+          <div className="animate-ripple-pulse w-[2000px] h-[2000px] [animation-delay:2s]" />
+        </div>
+      )}
+
+      <div className="max-w-6xl mx-auto px-6 relative z-10">
+        <div className="text-center mb-16 gsap-reveal">
           <motion.h2 
             initial={{ opacity: 0, y: 20 }}
             whileInView={{ opacity: 1, y: 0 }}
-            className="text-4xl md:text-5xl font-bold mb-4"
+            className="text-5xl md:text-7xl font-bold mb-6 tracking-tighter"
           >
             Emergency <span className="text-red-500">SOS Tracking</span> Demo
           </motion.h2>
-          <p className="text-gray-400">Experience the power of Ornamaa's instant response system.</p>
+          <p className="text-gray-400 text-xl max-w-2xl mx-auto">Experience the power of Ornamaa's instant response system with 3D simulation.</p>
         </div>
 
-        <motion.div 
-          initial={{ opacity: 0, scale: 0.95 }}
-          whileInView={{ opacity: 1, scale: 1 }}
-          className="bg-glass p-8 md:p-12 rounded-[2.5rem] shadow-2xl relative overflow-hidden"
-        >
-          <div className="grid md:grid-cols-2 gap-12 items-center">
+        <div className="grid lg:grid-cols-2 gap-12 items-start">
+          <motion.div 
+            initial={{ opacity: 0, x: -50 }}
+            whileInView={{ opacity: 1, x: 0 }}
+            className="bg-glass p-8 md:p-12 rounded-[3rem] shadow-2xl relative overflow-hidden h-full flex flex-col justify-between"
+          >
             <div className="space-y-8">
-              <div>
-                <label className="block text-sm font-medium text-gray-400 mb-3 uppercase tracking-wider">Emergency Contact</label>
-                <input 
-                  type="tel" 
-                  value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value.replace(/\D/g, ""))}
-                  placeholder="Enter emergency contact number"
-                  className="w-full bg-white/5 border border-white/10 rounded-2xl px-6 py-4 focus:outline-none focus:border-red-500 transition-all text-lg"
-                />
+              <div className="flex items-center gap-4 mb-8">
+                <div className={`w-12 h-12 rounded-full flex items-center justify-center transition-colors ${isFlashActive ? "bg-red-500" : "bg-white/5"}`}>
+                  <Bell className={isFlashActive ? "text-white animate-bounce" : "text-gray-400"} />
+                </div>
+                <div>
+                  <h3 className="text-2xl font-bold">SOS Protocol</h3>
+                  <p className="text-gray-400 text-sm">Step-by-step emergency simulation</p>
+                </div>
               </div>
 
-              <button 
+              <div>
+                <div className="flex justify-between items-center mb-3">
+                  <label className="block text-sm font-medium text-gray-400 uppercase tracking-widest">Emergency Contact</label>
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-end gap-0.5 h-3">
+                      {[1, 2, 3, 4].map((i) => (
+                        <div key={i} className={`w-0.5 rounded-full ${i <= 3 ? "bg-neon-blue" : "bg-white/10"}`} style={{ height: `${i * 25}%` }} />
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Battery size={12} className="text-green-500" />
+                      <span className="text-[10px] font-mono text-gray-500">98%</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="relative group">
+                  <input 
+                    type="tel" 
+                    value={phoneNumber}
+                    onChange={(e) => setPhoneNumber(e.target.value.replace(/\D/g, ""))}
+                    placeholder="Enter emergency contact number"
+                    className={`w-full bg-white/5 border rounded-2xl px-8 py-5 focus:outline-none transition-all text-xl font-mono ${inputError ? "border-red-500 animate-shake" : isValid ? "border-green-500/50 shadow-[0_0_15px_rgba(34,197,94,0.2)]" : "border-white/10 focus:border-red-500"}`}
+                  />
+                  {isValid && (
+                    <motion.div 
+                      initial={{ scale: 0 }}
+                      animate={{ scale: 1 }}
+                      className="absolute right-6 top-1/2 -translate-y-1/2 text-green-500"
+                    >
+                      <Shield size={20} fill="currentColor" />
+                    </motion.div>
+                  )}
+                </div>
+              </div>
+
+              <MagneticButton 
                 onClick={handleActivateSOS}
                 disabled={isLoading}
-                className={`group relative w-full bg-red-600 hover:bg-red-700 text-white font-bold py-5 rounded-2xl transition-all transform hover:scale-[1.02] active:scale-95 flex items-center justify-center gap-3 shadow-[0_0_20px_rgba(220,38,38,0.3)] hover:shadow-[0_0_40px_rgba(220,38,38,0.5)] ${!isLoading && !location ? "animate-button-pulse" : ""}`}
+                className={`w-full bg-red-600 hover:bg-red-700 text-white font-black py-6 rounded-2xl transition-all flex items-center justify-center gap-4 shadow-[0_0_30px_rgba(220,38,38,0.4)] hover:shadow-[0_0_60px_rgba(220,38,38,0.6)] ${!isLoading && !location ? "animate-button-pulse" : ""}`}
               >
                 {isLoading ? (
                   <Loader2 className="animate-spin" />
                 ) : (
                   <Shield className="group-hover:animate-pulse" />
                 )}
-                <span className="text-xl">Activate SOS</span>
-              </button>
+                <span className="text-2xl uppercase tracking-tighter">Activate SOS</span>
+              </MagneticButton>
 
-              {successMessage && (
-                <motion.div 
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  className="p-6 bg-green-500/20 border border-green-500/50 rounded-2xl text-green-400 font-medium flex flex-col gap-3"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                    {successMessage}
-                  </div>
-                  <button 
-                    onClick={resetDemo}
-                    className="text-xs text-green-400/60 hover:text-green-400 underline text-left transition-colors"
+              <AnimatePresence>
+                {successMessage && (
+                  <motion.div 
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="p-6 bg-green-500/10 border border-green-500/30 rounded-2xl text-green-400 font-medium flex flex-col gap-4"
                   >
-                    Try demo again
-                  </button>
-                </motion.div>
-              )}
+                    <div className="flex items-center gap-4">
+                      <div className="w-3 h-3 rounded-full bg-green-500 animate-pulse" />
+                      <p className="text-lg">{successMessage}</p>
+                    </div>
+                    <button 
+                      onClick={resetDemo}
+                      className="text-sm text-green-400/60 hover:text-green-400 underline text-left transition-colors"
+                    >
+                      Reset simulation
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               {error && (
-                <div className="p-4 bg-red-500/20 border border-red-500/50 rounded-xl text-red-400 font-medium">
-                  {error}
-                </div>
+                <motion.div 
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="p-6 bg-red-500/10 border border-red-500/30 rounded-2xl text-red-400 font-medium flex flex-col gap-4"
+                >
+                  <div className="flex items-center gap-4">
+                    <AlertTriangle className="shrink-0 text-red-500" />
+                    <p>{error}</p>
+                  </div>
+                  <div className="flex gap-3">
+                    <button 
+                      onClick={handleActivateSOS}
+                      className="text-xs bg-red-500/20 hover:bg-red-500/30 px-6 py-3 rounded-xl transition-all font-bold uppercase tracking-widest flex items-center gap-2"
+                    >
+                      <RefreshCw size={14} className={isLoading ? "animate-spin" : ""} />
+                      Try Again
+                    </button>
+                    {error.includes("enable") && (
+                      <button 
+                        onClick={() => setShowLocationGuide(true)}
+                        className="text-xs bg-white/10 hover:bg-white/20 px-6 py-3 rounded-xl transition-all font-bold uppercase tracking-widest flex items-center gap-2"
+                      >
+                        <Settings size={14} />
+                        Enable Location
+                      </button>
+                    )}
+                  </div>
+                </motion.div>
               )}
             </div>
 
-            <div className="relative aspect-square rounded-3xl overflow-hidden bg-luxury-dark/50 border border-white/10">
-              {isLoading ? (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-4">
-                  <Loader2 className="w-12 h-12 text-red-500 animate-spin" />
-                  <p className="text-sm text-gray-400 animate-pulse">Fetching GPS Coordinates...</p>
-                </div>
-              ) : location ? (
-                <div className="absolute inset-0">
-                  {isMapLoading && (
-                    <div className="absolute inset-0 flex items-center justify-center bg-luxury-dark/50 z-10">
-                      <Loader2 className="w-8 h-8 text-red-500 animate-spin" />
-                    </div>
-                  )}
-                  <iframe 
-                    width="100%" 
-                    height="100%" 
-                    frameBorder="0" 
-                    scrolling="no" 
-                    marginHeight={0} 
-                    marginWidth={0} 
-                    onLoad={() => setIsMapLoading(false)}
-                    src={`https://maps.google.com/maps?q=${location.lat},${location.lng}&z=15&output=embed`}
-                  />
-                  <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+            <div className="mt-12 space-y-6">
+              <div className="grid grid-cols-3 gap-4">
+                {[
+                  { label: "Alert", active: sosStep >= 1, icon: <Bell size={16} />, loading: sosStep === 1 },
+                  { label: "GPS", active: sosStep >= 2, icon: <MapPin size={16} />, loading: sosStep === 2 },
+                  { label: "Sent", active: sosStep >= 3, icon: <Send size={16} />, loading: false }
+                ].map((step, i) => (
+                  <div key={i} className={`flex flex-col items-center gap-2 p-4 rounded-2xl border transition-all duration-500 ${step.active ? (i === 2 ? "bg-green-500/20 border-green-500/50 text-green-400 shadow-[0_0_20px_rgba(34,197,94,0.3)]" : "bg-red-500/20 border-red-500/50 text-red-400") : "bg-white/5 border-white/10 text-gray-600"}`}>
                     <div className="relative">
-                      <div className="radar-pulse w-24 h-24 -translate-x-1/2 -translate-y-1/2 left-1/2 top-1/2" />
-                      <div className="radar-pulse w-24 h-24 -translate-x-1/2 -translate-y-1/2 left-1/2 top-1/2 [animation-delay:1s]" />
-                      <MapPin className="text-red-500 animate-bounce relative z-10" size={48} fill="currentColor" />
+                      {step.loading ? (
+                        <Loader2 size={16} className="animate-spin" />
+                      ) : (
+                        step.icon
+                      )}
+                      {step.active && !step.loading && (
+                        <motion.div 
+                          initial={{ scale: 0 }}
+                          animate={{ scale: 2, opacity: 0 }}
+                          transition={{ repeat: Infinity, duration: 1.5 }}
+                          className={`absolute inset-0 rounded-full ${i === 2 ? "bg-green-500" : "bg-red-500"}`}
+                        />
+                      )}
                     </div>
+                    <span className="text-[10px] font-black uppercase tracking-widest">{step.label}</span>
                   </div>
-                  <div className="absolute bottom-4 left-4 right-4 bg-luxury-blue/90 backdrop-blur-md p-4 rounded-2xl border border-white/10">
-                    <div className="flex justify-between items-center text-xs font-mono">
-                      <div>
-                        <span className="text-gray-500">LAT:</span> <span className="text-gold">{location.lat.toFixed(6)}</span>
-                      </div>
-                      <div>
-                        <span className="text-gray-500">LNG:</span> <span className="text-gold">{location.lng.toFixed(6)}</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-8">
-                  <div className="w-20 h-20 rounded-full bg-white/5 flex items-center justify-center mb-6">
-                    <MapPin className="text-gray-600" size={40} />
-                  </div>
-                  <p className="text-gray-500 text-sm">Activate SOS to view live tracking map</p>
+                ))}
+              </div>
+
+              {/* System Logs */}
+              {logs.length > 0 && (
+                <div className="bg-black/40 rounded-2xl p-4 border border-white/5 font-mono text-[10px] space-y-1 h-24 overflow-hidden">
+                  <AnimatePresence initial={false}>
+                    {logs.map((log, i) => (
+                      <motion.div
+                        key={log + i}
+                        initial={{ opacity: 0, x: -10 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        className={`${i === 0 ? "text-neon-blue" : "text-gray-600"}`}
+                      >
+                        {`> ${log}`}
+                      </motion.div>
+                    ))}
+                  </AnimatePresence>
                 </div>
               )}
             </div>
-          </div>
-        </motion.div>
+          </motion.div>
+
+          <motion.div 
+            initial={{ opacity: 0, x: 50 }}
+            whileInView={{ opacity: 1, x: 0 }}
+            className="space-y-8 h-full"
+          >
+            {/* 3D Ring Simulation */}
+            <div className="bg-glass rounded-[3rem] p-8 border border-white/10 h-[300px] relative overflow-hidden">
+              <div className="absolute top-6 left-8 z-10">
+                <h4 className="text-sm font-bold text-gray-500 uppercase tracking-widest">Device Status</h4>
+                <div className="flex items-center gap-2 mt-1">
+                  <div className={`w-2 h-2 rounded-full ${isFlashActive ? "bg-red-500 animate-pulse" : "bg-green-500"}`} />
+                  <span className="text-xs font-mono">{isFlashActive ? "SOS ACTIVE" : "STANDBY"}</span>
+                </div>
+              </div>
+              
+              {isFlashActive && (
+                <div className="absolute inset-0 z-0 pointer-events-none opacity-30">
+                  <LottieAnimation 
+                    url="https://assets9.lottiefiles.com/packages/lf20_TkwmiA.json" 
+                    className="w-full h-full"
+                  />
+                </div>
+              )}
+              
+              <Ring3D isSOSActive={isFlashActive} />
+            </div>
+
+            {/* Map Interface */}
+            <div className="relative aspect-video md:aspect-square lg:aspect-auto lg:flex-grow rounded-[3rem] overflow-hidden bg-luxury-dark/50 border border-white/10 shadow-2xl min-h-[400px]">
+              <AnimatePresence mode="wait">
+                {sosStep === 1 || (sosStep === 2 && !location) ? (
+                  <motion.div 
+                    key="loading"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="absolute inset-0 flex flex-col items-center justify-center gap-6 bg-luxury-blue/80 backdrop-blur-md z-20"
+                  >
+                    <div className="relative">
+                      <Loader2 className="w-16 h-16 text-red-500 animate-spin" />
+                      <div className="absolute inset-0 w-16 h-16 border-4 border-red-500/20 rounded-full animate-ping" />
+                    </div>
+                    <div className="text-center">
+                      <p className="text-xl font-bold text-white uppercase tracking-tighter">
+                        {sosStep === 1 ? "Initializing Alert" : "GPS Satellite Lock"}
+                      </p>
+                      <p className="text-sm text-gray-500 animate-pulse">
+                        {sosStep === 1 ? "Establishing secure channel..." : "Connecting to satellite network..."}
+                      </p>
+                    </div>
+                  </motion.div>
+                ) : location ? (
+                  <motion.div 
+                    key="map"
+                    initial={{ opacity: 0, scale: 1.1 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    className="absolute inset-0"
+                  >
+                    {isMapLoading && (
+                      <div className="absolute inset-0 flex items-center justify-center bg-luxury-dark/50 z-10">
+                        <Loader2 className="w-12 h-12 text-red-500 animate-spin" />
+                      </div>
+                    )}
+                    <iframe 
+                      width="100%" 
+                      height="100%" 
+                      frameBorder="0" 
+                      scrolling="no" 
+                      marginHeight={0} 
+                      marginWidth={0} 
+                      onLoad={() => setIsMapLoading(false)}
+                      src={`https://maps.google.com/maps?q=${location.lat},${location.lng}&z=15&output=embed`}
+                      className="grayscale contrast-125 brightness-75"
+                    />
+                    <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
+                      <div className="relative">
+                        <motion.div 
+                          initial={{ y: -100, opacity: 0 }}
+                          animate={{ y: 0, opacity: 1 }}
+                          transition={{ type: "spring", damping: 12, stiffness: 200, delay: 0.5 }}
+                          className="relative z-10"
+                        >
+                          <MapPin className="text-red-500" size={64} fill="currentColor" />
+                          <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-8 h-2 bg-black/40 rounded-full blur-sm" />
+                        </motion.div>
+                        <div className="animate-ripple-pulse w-32 h-32" />
+                        <div className="animate-ripple-pulse w-48 h-48 [animation-delay:1s]" />
+                        
+                        {/* Simulated Route Animation */}
+                        <svg className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 h-64 overflow-visible">
+                          <motion.path
+                            d="M 0 0 Q 50 -50 100 0 T 200 0"
+                            fill="none"
+                            stroke="rgba(239, 68, 68, 0.5)"
+                            strokeWidth="4"
+                            strokeDasharray="10 10"
+                            initial={{ pathLength: 0 }}
+                            animate={{ pathLength: 1 }}
+                            transition={{ duration: 3, ease: "linear", repeat: Infinity }}
+                          />
+                          <motion.circle
+                            r="6"
+                            fill="#ef4444"
+                            initial={{ offsetDistance: "0%" }}
+                            animate={{ offsetDistance: "100%" }}
+                            transition={{ duration: 3, ease: "linear", repeat: Infinity }}
+                            style={{ offsetPath: "path('M 0 0 Q 50 -50 100 0 T 200 0')" }}
+                          />
+                        </svg>
+                      </div>
+                    </div>
+                    
+                    {/* Map Overlay Info */}
+                    <div className="absolute top-6 right-6 flex flex-col gap-3">
+                      <div className="bg-luxury-blue/90 backdrop-blur-md px-4 py-2 rounded-full border border-white/10 flex items-center gap-3">
+                        <Activity size={14} className="text-red-500" />
+                        <span className="text-[10px] font-mono uppercase tracking-widest">Live Tracking Active</span>
+                      </div>
+                    </div>
+
+                    <div className="absolute bottom-6 left-6 right-6 bg-luxury-blue/90 backdrop-blur-xl p-6 rounded-[2rem] border border-white/10 shadow-2xl">
+                      <div className="grid grid-cols-2 gap-8">
+                        <div className="space-y-1">
+                          <span className="text-[10px] text-gray-500 uppercase tracking-widest font-bold">Latitude</span>
+                          <p className="text-2xl font-mono text-neon-blue">{location.lat.toFixed(6)}</p>
+                        </div>
+                        <div className="space-y-1">
+                          <span className="text-[10px] text-gray-500 uppercase tracking-widest font-bold">Longitude</span>
+                          <p className="text-2xl font-mono text-neon-purple">{location.lng.toFixed(6)}</p>
+                        </div>
+                      </div>
+                      <div className="mt-4 pt-4 border-t border-white/5 flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Globe size={14} className="text-gray-500" />
+                          <span className="text-[10px] text-gray-500 uppercase tracking-widest">Satellite Lock: 100%</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Lock size={14} className="text-green-500" />
+                          <span className="text-[10px] text-green-500 uppercase tracking-widest">Encrypted</span>
+                        </div>
+                      </div>
+                    </div>
+                  </motion.div>
+                ) : (
+                  <motion.div 
+                    key="offline"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="absolute inset-0 flex flex-col items-center justify-center text-center p-12 bg-luxury-dark/40"
+                  >
+                    <div className="w-32 h-32 rounded-full bg-white/5 flex items-center justify-center mb-8 relative">
+                      <MapPin className="text-gray-700" size={64} />
+                      <div className="absolute inset-0 border-2 border-white/5 rounded-full animate-ping" />
+                    </div>
+                    <h4 className="text-2xl font-bold mb-2">Map Interface Offline</h4>
+                    <p className="text-gray-500 max-w-xs">Activate the SOS protocol to initialize real-time satellite tracking simulation.</p>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </motion.div>
+        </div>
         
-        <p className="text-center mt-8 text-gray-500 text-xs italic">
-          "This is a demo simulation of the Ornamaa emergency system."
+        <p className="text-center mt-12 text-gray-500 text-sm italic font-medium">
+          "This is a high-fidelity demo simulation of the Ornamaa emergency response ecosystem."
         </p>
+
+        {/* Location Permission Guide Modal */}
+        <AnimatePresence>
+          {showLocationGuide && (
+            <div className="fixed inset-0 z-[100] flex items-center justify-center p-6">
+              <motion.div 
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onClick={() => setShowLocationGuide(false)}
+                className="absolute inset-0 bg-black/80 backdrop-blur-md"
+              />
+              <motion.div 
+                initial={{ opacity: 0, scale: 0.9, y: 20 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.9, y: 20 }}
+                className="relative w-full max-w-lg bg-luxury-dark border border-white/10 rounded-[2.5rem] p-8 md:p-12 shadow-2xl overflow-hidden"
+              >
+                <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-neon-blue to-neon-purple" />
+                
+                <div className="flex justify-between items-start mb-8">
+                  <div className="w-16 h-16 rounded-2xl bg-red-500/10 flex items-center justify-center text-red-500">
+                    <MapPin size={32} />
+                  </div>
+                  <button 
+                    onClick={() => setShowLocationGuide(false)}
+                    className="w-10 h-10 rounded-full bg-white/5 flex items-center justify-center text-gray-400 hover:text-white transition-colors"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+
+                <h3 className="text-3xl font-black mb-4 tracking-tighter">Enable Location Access</h3>
+                <p className="text-gray-400 mb-8 leading-relaxed">To provide real-time emergency tracking, Ornamaa requires access to your device's GPS. Please follow the steps below to enable it.</p>
+
+                <div className="space-y-8">
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-3 text-neon-blue font-bold uppercase tracking-widest text-xs">
+                      <Monitor size={16} />
+                      <span>Desktop (Chrome/Edge)</span>
+                    </div>
+                    <ul className="space-y-3 text-sm text-gray-300">
+                      <li className="flex gap-3">
+                        <span className="w-5 h-5 rounded-full bg-white/5 flex items-center justify-center text-[10px] font-bold shrink-0">1</span>
+                        <span>Click the <span className="text-white font-bold">🔒 Lock Icon</span> in the URL bar.</span>
+                      </li>
+                      <li className="flex gap-3">
+                        <span className="w-5 h-5 rounded-full bg-white/5 flex items-center justify-center text-[10px] font-bold shrink-0">2</span>
+                        <span>Find <span className="text-white font-bold">Location</span> in the dropdown.</span>
+                      </li>
+                      <li className="flex gap-3">
+                        <span className="w-5 h-5 rounded-full bg-white/5 flex items-center justify-center text-[10px] font-bold shrink-0">3</span>
+                        <span>Switch the toggle to <span className="text-neon-blue font-bold">Allow</span>.</span>
+                      </li>
+                      <li className="flex gap-3">
+                        <span className="w-5 h-5 rounded-full bg-white/5 flex items-center justify-center text-[10px] font-bold shrink-0">4</span>
+                        <span>Refresh the page to apply changes.</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <div className="space-y-4">
+                    <div className="flex items-center gap-3 text-neon-purple font-bold uppercase tracking-widest text-xs">
+                      <Smartphone size={16} />
+                      <span>Mobile (iOS/Android)</span>
+                    </div>
+                    <ul className="space-y-3 text-sm text-gray-300">
+                      <li className="flex gap-3">
+                        <span className="w-5 h-5 rounded-full bg-white/5 flex items-center justify-center text-[10px] font-bold shrink-0">1</span>
+                        <span>Tap browser settings (three dots or AA).</span>
+                      </li>
+                      <li className="flex gap-3">
+                        <span className="w-5 h-5 rounded-full bg-white/5 flex items-center justify-center text-[10px] font-bold shrink-0">2</span>
+                        <span>Go to <span className="text-white font-bold">Site Settings</span> → <span className="text-white font-bold">Location</span>.</span>
+                      </li>
+                      <li className="flex gap-3">
+                        <span className="w-5 h-5 rounded-full bg-white/5 flex items-center justify-center text-[10px] font-bold shrink-0">3</span>
+                        <span>Enable location access for this site.</span>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+
+                <div className="mt-12 flex gap-4">
+                  <button 
+                    onClick={() => {
+                      setShowLocationGuide(false);
+                      handleActivateSOS();
+                    }}
+                    className="flex-1 bg-white text-black py-5 rounded-2xl font-black uppercase tracking-widest hover:bg-neon-blue transition-colors"
+                  >
+                    Try Again
+                  </button>
+                  <button 
+                    onClick={() => window.location.reload()}
+                    className="flex-1 bg-white/5 border border-white/10 text-white py-5 rounded-2xl font-black uppercase tracking-widest hover:bg-white/10 transition-colors"
+                  >
+                    Refresh
+                  </button>
+                </div>
+              </motion.div>
+            </div>
+          )}
+        </AnimatePresence>
       </div>
     </section>
   );
@@ -243,7 +767,6 @@ const TargetCursor = () => {
 const Navbar = () => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isDarkMode, setIsDarkMode] = useState(true);
 
   useEffect(() => {
     const handleScroll = () => setIsScrolled(window.scrollY > 50);
@@ -251,47 +774,45 @@ const Navbar = () => {
     return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
-  const toggleTheme = () => {
-    setIsDarkMode(!isDarkMode);
-    document.documentElement.classList.toggle('light-mode');
+  const scrollToSection = (id: string) => {
+    const element = document.getElementById(id);
+    if (element) {
+      element.scrollIntoView({ behavior: "smooth" });
+      setIsMobileMenuOpen(false);
+    }
   };
 
   return (
-    <nav className={`fixed top-0 left-0 w-full z-50 transition-all duration-500 ${isScrolled ? "bg-luxury-blue/90 backdrop-blur-md py-4 shadow-xl" : "bg-transparent py-6"}`}>
+    <nav className={`fixed top-0 left-0 w-full z-50 transition-all duration-500 ${isScrolled ? "bg-luxury-blue/90 backdrop-blur-md py-4 shadow-xl" : "bg-transparent py-8"}`}>
       <div className="max-w-7xl mx-auto px-6 flex justify-between items-center">
         <motion.div 
           initial={{ opacity: 0, x: -20 }}
           animate={{ opacity: 1, x: 0 }}
-          className="text-2xl font-bold tracking-tighter flex items-center gap-2"
+          className="text-3xl font-black tracking-tighter flex items-center gap-3 cursor-pointer"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
         >
-          <span className="text-gold">ORNAMAA</span>
-          <div className="w-2 h-2 rounded-full bg-pink-500 animate-pulse" />
+          <span className="text-white">ORNAMAA</span>
+          <div className="w-3 h-3 rounded-full bg-green-500 animate-pulse shadow-[0_0_10px_#22c55e]" />
         </motion.div>
 
-        <div className="hidden md:flex items-center gap-8">
-          {["Home", "Features", "Demo", "Product", "About", "Contact"].map((item) => (
-            <a 
+        <div className="hidden md:flex items-center gap-12">
+          {["Features", "Demo", "Technology"].map((item) => (
+            <button 
               key={item} 
-              href={`#${item.toLowerCase()}`} 
-              className="text-sm font-medium hover:text-gold transition-colors relative group"
-              aria-label={`Navigate to ${item}`}
+              onClick={() => scrollToSection(item.toLowerCase())}
+              className="text-xs font-bold uppercase tracking-widest text-gray-400 hover:text-white transition-colors relative group"
             >
               {item}
-              <span className="absolute -bottom-1 left-0 w-0 h-0.5 bg-gold transition-all group-hover:w-full" />
-            </a>
+              <span className="absolute -bottom-2 left-0 w-0 h-0.5 bg-neon-blue transition-all group-hover:w-full" />
+            </button>
           ))}
           
-          <button 
-            onClick={toggleTheme}
-            className="p-2 rounded-full bg-white/5 hover:bg-white/10 transition-colors text-gold"
-            aria-label="Toggle light/dark mode"
+          <MagneticButton 
+            onClick={() => scrollToSection("demo")}
+            className="bg-white text-black px-8 py-3 rounded-full text-xs font-black uppercase tracking-widest hover:bg-neon-blue transition-colors"
           >
-            {isDarkMode ? <Sun size={18} /> : <Moon size={18} />}
-          </button>
-
-          <button className="bg-gradient-to-r from-gold to-yellow-600 px-6 py-2 rounded-full text-sm font-bold text-luxury-blue hover:shadow-[0_0_20px_rgba(212,175,55,0.4)] transition-all" aria-label="Buy Ornamaa Ring Now">
             Buy Now
-          </button>
+          </MagneticButton>
         </div>
 
         <button className="md:hidden text-white" onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}>
@@ -300,89 +821,121 @@ const Navbar = () => {
       </div>
 
       {/* Mobile Menu */}
-      {isMobileMenuOpen && (
-        <motion.div 
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="md:hidden absolute top-full left-0 w-full bg-luxury-blue border-t border-white/10 p-6 flex flex-col gap-4"
-        >
-          {["Home", "Features", "Demo", "Product", "About", "Contact"].map((item) => (
-            <a key={item} href={`#${item.toLowerCase()}`} onClick={() => setIsMobileMenuOpen(false)} className="text-lg font-medium">{item}</a>
-          ))}
-        </motion.div>
-      )}
+      <AnimatePresence>
+        {isMobileMenuOpen && (
+          <motion.div 
+            initial={{ opacity: 0, x: "100%" }}
+            animate={{ opacity: 1, x: 0 }}
+            exit={{ opacity: 0, x: "100%" }}
+            className="md:hidden fixed inset-0 bg-luxury-blue z-50 p-12 flex flex-col gap-8"
+          >
+            <div className="flex justify-between items-center mb-12">
+              <span className="text-2xl font-black">ORNAMAA</span>
+              <button onClick={() => setIsMobileMenuOpen(false)}><X size={32} /></button>
+            </div>
+            {["Features", "Demo", "Technology"].map((item) => (
+              <button key={item} onClick={() => scrollToSection(item.toLowerCase())} className="text-4xl font-black uppercase tracking-tighter hover:text-neon-blue transition-colors text-left">{item}</button>
+            ))}
+            <div className="mt-auto">
+              <button onClick={() => scrollToSection("demo")} className="w-full bg-white text-black py-6 rounded-2xl text-xl font-black uppercase">Buy Now</button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </nav>
   );
 };
 
 const Hero = () => {
   return (
-    <section id="home" className="relative min-h-screen flex items-center pt-20 overflow-hidden">
+    <section id="home" className="relative min-h-screen flex items-center pt-20 overflow-hidden bg-luxury-blue">
       {/* Background Elements */}
       <div className="absolute inset-0 z-0">
-        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-purple-600/20 rounded-full blur-[120px] animate-pulse" />
-        <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-blue-600/20 rounded-full blur-[120px] animate-pulse delay-1000" />
-        <div className="absolute inset-0 opacity-40">
+        <div className="absolute top-1/4 left-1/4 w-[500px] h-[500px] bg-neon-purple/10 rounded-full blur-[150px] animate-pulse" />
+        <div className="absolute bottom-1/4 right-1/4 w-[500px] h-[500px] bg-neon-blue/10 rounded-full blur-[150px] animate-pulse delay-1000" />
+        <div className="absolute inset-0 opacity-20">
           <Antigravity 
-            count={200} 
-            color="#D4AF37" 
-            particleSize={1.5} 
-            magnetRadius={15} 
-            ringRadius={12} 
+            count={150} 
+            color="#00f2ff" 
+            particleSize={1} 
+            magnetRadius={20} 
+            ringRadius={15} 
             autoAnimate={true}
           />
         </div>
       </div>
 
-      <div className="max-w-7xl mx-auto px-6 grid md:grid-cols-2 gap-12 items-center relative z-10">
-        <motion.div
-          initial={{ opacity: 0, x: -50 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.8 }}
-        >
-          <h1 className="font-hindi text-5xl md:text-7xl font-bold leading-tight mb-6">
-            <span className="text-gradient block mb-2">✨ आपकी सुरक्षा,</span>
-            अब आपकी उंगली में ✨
-          </h1>
-          <p className="text-xl md:text-2xl font-serif italic text-gold-light mb-4">
-            Ornamaa – Smart Safety Ring for Women
-          </p>
-          <p className="text-gray-300 text-lg mb-8 max-w-lg leading-relaxed">
-            Empowering confidence through elegance. A masterpiece of jewelry that doubles as your personal guardian, ensuring you're never alone.
-          </p>
-          <div className="flex flex-wrap gap-4">
-            <a href="#demo" className="bg-gradient-to-r from-purple-600 to-blue-600 px-8 py-4 rounded-full font-bold hover:scale-105 transition-transform shadow-lg shadow-purple-500/20">
-              Try Live Demo
-            </a>
-            <a href="#product" className="border border-gold/50 px-8 py-4 rounded-full font-bold hover:bg-gold/10 transition-colors">
-              Explore Product
-            </a>
-          </div>
-        </motion.div>
+      <div className="max-w-7xl mx-auto px-6 grid lg:grid-cols-2 gap-12 items-center relative z-10">
+        <div className="gsap-reveal">
+          <motion.div
+            initial={{ opacity: 0, y: 30 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.8 }}
+          >
+            <div className="inline-flex items-center gap-3 px-4 py-2 rounded-full bg-white/5 border border-white/10 mb-8">
+              <Zap size={14} className="text-neon-blue" />
+              <span className="text-[10px] font-bold uppercase tracking-widest text-gray-400">Next-Gen Safety Wearable</span>
+            </div>
+            <h1 className="text-6xl md:text-8xl font-black leading-[0.9] mb-8 tracking-tighter">
+              <span className="text-gradient block">ELEGANCE</span>
+              MEETS PROTECTION
+            </h1>
+            <p className="text-xl text-gray-400 mb-12 max-w-lg leading-relaxed font-medium">
+              A masterpiece of jewelry that doubles as your personal guardian. Ornamaa merges high-fashion with high-tech security, ensuring you're never alone.
+            </p>
+            <div className="flex flex-wrap gap-6">
+              <MagneticButton onClick={() => document.getElementById('demo')?.scrollIntoView({ behavior: 'smooth' })} className="bg-gradient-to-r from-neon-blue to-neon-purple text-white px-10 py-5 rounded-full font-black uppercase tracking-widest hover:scale-105 transition-all shadow-2xl shadow-neon-blue/20">
+                Live Demo
+              </MagneticButton>
+              <button onClick={() => document.getElementById('features')?.scrollIntoView({ behavior: 'smooth' })} className="group flex items-center gap-3 text-white font-bold uppercase tracking-widest text-xs hover:text-neon-blue transition-colors">
+                Learn More
+                <div className="w-10 h-10 rounded-full border border-white/20 flex items-center justify-center group-hover:bg-white group-hover:text-black group-hover:border-white transition-all">
+                  <ChevronRight size={16} />
+                </div>
+              </button>
+            </div>
+          </motion.div>
+        </div>
 
-        <motion.div
-          initial={{ opacity: 0, scale: 0.8, rotate: -10 }}
-          animate={{ opacity: 1, scale: 1, rotate: 0 }}
-          transition={{ duration: 1, delay: 0.2 }}
-          className="relative flex justify-center"
-        >
-          <div className="relative w-full max-w-md aspect-square">
-            <div className="absolute inset-0 bg-gradient-to-br from-gold/20 to-transparent rounded-full blur-3xl" />
-            <motion.div 
-              animate={{ 
-                y: [0, -20, 0],
-                rotate: [0, 5, -5, 0]
-              }}
-              transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-              className="w-full h-full relative z-10 flex items-center justify-center"
-            >
-               <div className="w-64 h-64 rounded-full border-[12px] border-gold shadow-[0_0_50px_rgba(212,175,55,0.5)] relative overflow-hidden">
-                  <div className="absolute inset-0 bg-gradient-to-tr from-luxury-blue via-transparent to-luxury-blue opacity-50" />
-                  <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-4 h-4 bg-red-500 rounded-full shadow-[0_0_20px_rgba(239,68,68,0.8)] animate-pulse" />
-               </div>
-            </motion.div>
+        <div className="relative h-[600px] lg:h-[800px] gsap-reveal">
+          <div className="absolute inset-0 flex items-center justify-center">
+            <div className="w-[400px] h-[400px] bg-neon-blue/5 rounded-full blur-[100px] animate-pulse" />
           </div>
-        </motion.div>
+          <Ring3D />
+          
+          {/* Floating Stats */}
+          <motion.div 
+            animate={{ y: [0, -20, 0] }}
+            transition={{ duration: 4, repeat: Infinity, ease: "easeInOut" }}
+            className="absolute top-1/4 right-0 bg-glass p-6 rounded-3xl border border-white/10 shadow-2xl"
+          >
+            <div className="flex items-center gap-4">
+              <div className="w-10 h-10 rounded-full bg-green-500/20 flex items-center justify-center text-green-500">
+                <Activity size={20} />
+              </div>
+              <div>
+                <p className="text-[10px] text-gray-500 uppercase tracking-widest font-bold">System Status</p>
+                <p className="text-lg font-black">ACTIVE</p>
+              </div>
+            </div>
+          </motion.div>
+
+          <motion.div 
+            animate={{ y: [0, 20, 0] }}
+            transition={{ duration: 5, repeat: Infinity, ease: "easeInOut", delay: 1 }}
+            className="absolute bottom-1/4 left-0 bg-glass p-6 rounded-3xl border border-white/10 shadow-2xl"
+          >
+            <div className="flex items-center gap-4">
+              <div className="w-10 h-10 rounded-full bg-neon-blue/20 flex items-center justify-center text-neon-blue">
+                <MapPin size={20} />
+              </div>
+              <div>
+                <p className="text-[10px] text-gray-500 uppercase tracking-widest font-bold">GPS Signal</p>
+                <p className="text-lg font-black">EXCELLENT</p>
+              </div>
+            </div>
+          </motion.div>
+        </div>
       </div>
     </section>
   );
@@ -416,33 +969,35 @@ const Features = () => {
   const features = [
     { icon: <Bell className="text-red-400" />, title: "Hidden SOS Button", desc: "A discreet pressure-sensitive trigger hidden beneath the gemstone." },
     { icon: <MapPin className="text-blue-400" />, title: "GPS + GSM Integration", desc: "Real-time tracking that works even in low-signal areas." },
-    { icon: <Shield className="text-gold" />, title: "Instant SOS System", desc: "Alerts your emergency contacts and local authorities in seconds." },
+    { icon: <Shield className="text-neon-blue" />, title: "Instant SOS System", desc: "Alerts your emergency contacts and local authorities in seconds." },
     { icon: <User className="text-purple-400" />, title: "Discreet Jewelry Design", desc: "Crafted in 18K gold plating, indistinguishable from luxury jewelry." },
     { icon: <Battery className="text-green-400" />, title: "Rechargeable Battery", desc: "Up to 7 days of standby time with ultra-fast charging." },
+    { icon: <Smartphone className="text-neon-purple" />, title: "Mobile App Sync", desc: "Control everything from your phone with our dedicated app." },
   ];
 
   return (
-    <section id="features" className="py-24 bg-luxury-dark/50">
-      <div className="max-w-7xl mx-auto px-6">
-        <div className="text-center mb-16">
-          <h2 className="text-4xl font-bold mb-4">What is <span className="text-gold">Ornamaa?</span></h2>
-          <p className="text-gray-400 max-w-2xl mx-auto">A masterpiece of jewelry that doubles as your personal guardian.</p>
+    <section id="features" className="py-32 bg-luxury-blue relative overflow-hidden">
+      <div className="max-w-7xl mx-auto px-6 relative z-10">
+        <div className="text-center mb-24 gsap-reveal">
+          <h2 className="text-5xl md:text-7xl font-black mb-6 tracking-tighter">WHAT IS <span className="text-gradient">ORNAMAA?</span></h2>
+          <p className="text-gray-400 text-xl max-w-2xl mx-auto font-medium">A masterpiece of jewelry that doubles as your personal guardian, merging high-fashion with high-tech security.</p>
         </div>
         
-        <div className="grid md:grid-cols-3 gap-8">
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
           {features.map((f, i) => (
             <motion.div 
               key={i}
-              initial={{ opacity: 0, y: 20 }}
+              initial={{ opacity: 0, y: 30 }}
               whileInView={{ opacity: 1, y: 0 }}
               transition={{ delay: i * 0.1 }}
-              className="bg-glass p-8 rounded-2xl border border-white/5 group hover:bg-gold/10 transition-colors"
+              whileHover={{ scale: 1.05, y: -10 }}
+              className="bg-glass p-10 rounded-[2.5rem] border border-white/5 group hover:border-neon-blue/30 transition-all duration-500 flex flex-col h-full"
             >
-              <div className="w-14 h-14 rounded-xl bg-white/5 flex items-center justify-center mb-6 group-hover:bg-gold/20 transition-colors">
+              <div className="w-16 h-16 rounded-2xl bg-white/5 flex items-center justify-center mb-8 group-hover:bg-neon-blue/10 transition-colors">
                 {f.icon}
               </div>
-              <h3 className="text-xl font-bold mb-2 group-hover:text-gold transition-colors">{f.title}</h3>
-              <p className="text-gray-400">{f.desc}</p>
+              <h3 className="text-2xl font-black mb-4 group-hover:text-neon-blue transition-colors uppercase tracking-tighter">{f.title}</h3>
+              <p className="text-gray-400 leading-relaxed font-medium">{f.desc}</p>
             </motion.div>
           ))}
         </div>
@@ -459,9 +1014,9 @@ const Timeline = () => {
   ];
 
   return (
-    <section className="py-24 bg-luxury-dark/20">
+    <section className="py-24 bg-luxury-dark/20 overflow-hidden">
       <div className="max-w-7xl mx-auto px-6">
-        <h2 className="text-4xl font-bold mb-16 text-center">How It Works</h2>
+        <h2 className="text-5xl md:text-7xl font-black mb-24 text-center tracking-tighter gsap-reveal">HOW IT <span className="text-gradient">WORKS</span></h2>
         
         <div className="relative">
           {/* Connecting Line */}
@@ -470,7 +1025,7 @@ const Timeline = () => {
             initial={{ scaleX: 0 }}
             whileInView={{ scaleX: 1 }}
             transition={{ duration: 1.5 }}
-            className="absolute top-1/2 left-0 w-full h-1 bg-gradient-to-r from-gold via-purple-500 to-blue-500 -translate-y-1/2 hidden md:block origin-left" 
+            className="absolute top-1/2 left-0 w-full h-1 bg-gradient-to-r from-neon-blue via-neon-purple to-neon-blue -translate-y-1/2 hidden md:block origin-left" 
           />
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-12 relative z-10">
@@ -480,16 +1035,17 @@ const Timeline = () => {
                 initial={{ opacity: 0, y: 30 }}
                 whileInView={{ opacity: 1, y: 0 }}
                 transition={{ delay: i * 0.2 }}
-                className="text-center"
+                className="text-center group"
               >
-                <div className="w-48 h-48 mx-auto rounded-full bg-glass border-4 border-luxury-blue shadow-xl mb-6 flex items-center justify-center text-gold group hover:bg-gold/10 transition-colors">
+                <div className="w-56 h-56 mx-auto rounded-full bg-glass border-4 border-white/5 shadow-2xl mb-8 flex items-center justify-center text-neon-blue group-hover:border-neon-blue/30 transition-all duration-500 relative">
+                  <div className="absolute inset-0 rounded-full bg-neon-blue/5 scale-0 group-hover:scale-100 transition-transform duration-500" />
                   {s.icon}
                 </div>
-                <div className="inline-block bg-gold text-luxury-blue w-10 h-10 rounded-full font-bold flex items-center justify-center mb-4 shadow-lg">
+                <div className="inline-block bg-white text-black w-12 h-12 rounded-full font-black flex items-center justify-center mb-6 shadow-xl group-hover:bg-neon-blue transition-colors">
                   {i + 1}
                 </div>
-                <h3 className="text-xl font-bold mb-2">{s.title}</h3>
-                <p className="text-gray-400">{s.desc}</p>
+                <h3 className="text-2xl font-black mb-4 uppercase tracking-tighter">{s.title}</h3>
+                <p className="text-gray-400 leading-relaxed font-medium">{s.desc}</p>
               </motion.div>
             ))}
           </div>
@@ -508,56 +1064,61 @@ const TechnicalBlueprint = () => {
   ];
 
   return (
-    <section className="py-24 bg-luxury-dark">
-      <div className="max-w-7xl mx-auto px-6">
-        <div className="grid md:grid-cols-2 gap-16 items-center">
-          <motion.div
-            initial={{ opacity: 0, x: -30 }}
-            whileInView={{ opacity: 1, x: 0 }}
-            className="relative"
-          >
-            <div className="relative aspect-square max-w-md mx-auto">
-              {/* Technical Diagram Simulation based on user image */}
-              <div className="absolute inset-0 border-2 border-gold/20 rounded-full animate-pulse" />
-              <div className="absolute inset-4 border border-gold/10 rounded-full" />
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="w-4/5 h-4/5 rounded-full border-4 border-gold/30 flex items-center justify-center relative">
-                  {/* Internal Labels based on user image */}
-                  <div className="absolute -top-4 left-1/2 -translate-x-1/2 bg-luxury-blue border border-gold px-4 py-1 rounded-full text-[10px] font-mono text-gold z-20">CAMERA</div>
-                  <div className="absolute top-1/4 left-1/2 -translate-x-1/2 bg-luxury-blue border border-gold/50 px-3 py-1 rounded-md text-[8px] font-mono z-20">MICROCONTROLLER</div>
-                  <div className="absolute left-[-20px] top-1/2 -translate-y-1/2 rotate-[-90deg] bg-luxury-blue border border-gold/50 px-4 py-1 rounded-full text-[10px] font-mono z-20">LIPO BATTERY</div>
-                  <div className="absolute bottom-8 right-[-10px] bg-luxury-blue border border-gold/50 px-3 py-1 rounded-md text-[8px] font-mono z-20">PUSH BUTTON</div>
-                  
-                  <div className="w-1/2 h-1/2 rounded-full border-2 border-gold/10" />
-                </div>
+    <section className="py-32 bg-luxury-blue relative overflow-hidden">
+      <div className="max-w-7xl mx-auto px-6 relative z-10">
+        <div className="grid lg:grid-cols-2 gap-24 items-center">
+          <div className="gsap-reveal">
+            <div className="relative aspect-square max-w-lg mx-auto">
+              <div className="absolute inset-0 bg-neon-blue/5 rounded-full blur-[100px] animate-pulse" />
+              
+              <div className="absolute inset-0 z-0 pointer-events-none opacity-20">
+                <LottieAnimation 
+                  url="https://assets10.lottiefiles.com/packages/lf20_698vut.json" 
+                  className="w-full h-full"
+                />
               </div>
-              {/* Decorative lines connecting components */}
-              <div className="absolute top-0 left-1/2 w-px h-1/4 bg-gold/50" />
-              <div className="absolute left-0 top-1/2 w-1/4 h-px bg-gold/50" />
-              <div className="absolute bottom-1/4 right-0 w-1/4 h-px bg-gold/50 rotate-[-45deg]" />
+              
+              <Ring3D />
+              
+              {/* Technical Callouts */}
+              <motion.div 
+                animate={{ x: [0, 10, 0] }}
+                transition={{ duration: 3, repeat: Infinity }}
+                className="absolute top-0 -right-8 bg-glass p-4 rounded-2xl border border-white/10 backdrop-blur-md"
+              >
+                <p className="text-[10px] font-black text-neon-blue uppercase tracking-widest">Micro-Camera 4K</p>
+              </motion.div>
+              
+              <motion.div 
+                animate={{ x: [0, -10, 0] }}
+                transition={{ duration: 4, repeat: Infinity }}
+                className="absolute bottom-1/4 -left-8 bg-glass p-4 rounded-2xl border border-white/10 backdrop-blur-md"
+              >
+                <p className="text-[10px] font-black text-neon-purple uppercase tracking-widest">Lipo Battery 7D</p>
+              </motion.div>
             </div>
-          </motion.div>
+          </div>
 
-          <div>
-            <h2 className="text-4xl font-bold mb-8">Smart <span className="text-gold">Engineering</span></h2>
-            <p className="text-gray-400 mb-12">
+          <div className="gsap-reveal">
+            <h2 className="text-5xl md:text-7xl font-black mb-8 tracking-tighter uppercase">Smart <span className="text-gradient">Engineering</span></h2>
+            <p className="text-gray-400 text-xl mb-12 leading-relaxed font-medium">
               Inside every Ornamaa ring lies a marvel of miniaturization. We've packed enterprise-grade security hardware into a form factor that feels like a piece of high-end jewelry.
             </p>
-            <div className="space-y-6">
+            <div className="grid gap-6">
               {components.map((c, i) => (
                 <motion.div 
                   key={i}
-                  initial={{ opacity: 0, y: 10 }}
-                  whileInView={{ opacity: 1, y: 0 }}
+                  initial={{ opacity: 0, x: 30 }}
+                  whileInView={{ opacity: 1, x: 0 }}
                   transition={{ delay: i * 0.1 }}
-                  className="flex gap-6 p-4 rounded-xl hover:bg-white/5 transition-colors border border-transparent hover:border-white/10"
+                  className="flex gap-6 p-6 rounded-3xl bg-white/5 border border-white/5 hover:border-neon-blue/30 transition-all duration-500 group"
                 >
-                  <div className="w-12 h-12 rounded-lg bg-gold/10 flex items-center justify-center text-gold shrink-0">
+                  <div className="w-14 h-14 rounded-2xl bg-white/5 flex items-center justify-center text-neon-blue group-hover:bg-neon-blue/10 transition-colors shrink-0">
                     {c.icon}
                   </div>
                   <div>
-                    <h4 className="font-bold text-white mb-1">{c.name}</h4>
-                    <p className="text-sm text-gray-500">{c.desc}</p>
+                    <h4 className="text-xl font-black text-white mb-2 uppercase tracking-tighter">{c.name}</h4>
+                    <p className="text-sm text-gray-500 font-medium leading-relaxed">{c.desc}</p>
                   </div>
                 </motion.div>
               ))}
@@ -972,11 +1533,39 @@ const Footer = () => {
 // --- Main App ---
 
 export default function App() {
+  const mainRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const reveals = document.querySelectorAll(".gsap-reveal");
+    
+    reveals.forEach((el) => {
+      gsap.fromTo(el, 
+        { opacity: 0, y: 50, visibility: "hidden" },
+        { 
+          opacity: 1, 
+          y: 0, 
+          visibility: "visible",
+          duration: 1, 
+          ease: "power3.out",
+          scrollTrigger: {
+            trigger: el,
+            start: "top 85%",
+            toggleActions: "play none none reverse"
+          }
+        }
+      );
+    });
+
+    return () => {
+      ScrollTrigger.getAll().forEach(t => t.kill());
+    };
+  }, []);
+
   return (
-    <div className="font-sans selection:bg-gold selection:text-luxury-blue">
+    <div className="font-sans selection:bg-neon-blue selection:text-black">
       <TargetCursor />
       <Navbar />
-      <main>
+      <main ref={mainRef}>
         <Hero />
         <BrandStory />
         <Features />
